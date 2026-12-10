@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Depression screen estimator (course prototype)</title>
+<link rel="icon" href="data:,">
+<!--
+  EXSU 500 (McGill University, Fall 2026), Group 23.
+  Runs the team's logistic regression model (NHANES August 2021-August 2023) in the browser, from
+  model_params.json, which is exported by the last cell of the final notebook.
+  Course prototype for research and educational purposes only. Not a medical device. Not for clinical use.
+  Written with AI assistance (see the Use of Generative AI statement in the project repository).
+-->
+<style>
+  :root { --ink:#1f2328; --muted:#57606a; --line:#d0d7de; --card:#ffffff; --bg:#f6f8fa;
+          --warn-bg:#fff4e5; --warn-ink:#3d2400; --warn-line:#b45309; --accent:#c2410c; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink);
+         font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 16px 16px 72px; }
+  .notice { background:var(--warn-bg); color:var(--warn-ink); border:2px solid var(--warn-line);
+            border-radius:8px; padding:10px 14px; }
+  .notice-bar { position:fixed; left:0; right:0; bottom:0; z-index:10; background:var(--warn-bg);
+                color:var(--warn-ink); border-top:2px solid var(--warn-line); padding:6px 12px;
+                text-align:center; font-size:14px; }
+  h1 { font-size: 26px; margin: 18px 0 6px; }
+  h2 { font-size: 22px; margin: 0 0 4px; }
+  h3 { font-size: 17px; margin: 18px 0 6px; }
+  .grid { display:grid; grid-template-columns: 3fr 2fr; gap:20px; align-items:start; margin-top:14px; }
+  @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+  details { background:var(--card); border:1px solid var(--line); border-radius:8px; margin-bottom:12px; }
+  summary { cursor:pointer; padding:10px 14px; font-weight:600; }
+  .fields { padding: 4px 14px 14px; display:grid; grid-template-columns: 1fr 1fr; gap: 12px 16px; }
+  @media (max-width: 560px) { .fields { grid-template-columns: 1fr; } }
+  .field { display:flex; flex-direction:column; gap:4px; }
+  .field.wide { grid-column: 1 / -1; }
+  label, legend { font-weight:600; font-size:14px; }
+  .help { color:var(--muted); font-size:12.5px; }
+  input[type=text], select { font: inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
+                             background:#fff; color:var(--ink); width:100%; }
+  fieldset { border:none; margin:0; padding:0; }
+  .opts { display:flex; flex-wrap:wrap; gap:6px 14px; margin-top:4px; }
+  .opts label { font-weight:400; display:flex; align-items:center; gap:5px; }
+  .buttons { display:flex; gap:10px; flex-wrap:wrap; margin: 4px 0 8px; }
+  button { font: inherit; font-weight:600; padding:10px 18px; border-radius:6px; border:1px solid var(--line);
+           background:#eef1f4; color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; flex:1; min-width:140px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  .result-head { font-size:22px; font-weight:700; margin:0; }
+  .interval { font-weight:700; margin: 2px 0 10px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; margin-top:6px; }
+  th, td { border:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; }
+  th { background:#f3f4f6; }
+  .up { color:#9a3412; font-weight:600; white-space:nowrap; }
+  .down { color:#1d4ed8; font-weight:600; white-space:nowrap; }
+  .errors { color:#9f1239; }
+  .small { color:var(--muted); font-size:13px; }
+  hr { border:none; border-top:1px solid var(--line); margin:14px 0; }
+  ul { margin: 6px 0; padding-left: 20px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="notice" role="note">
+    <strong>⚠️ Course prototype for research and educational purposes only.</strong>
+    This tool is <strong>not a medical device</strong> and is <strong>not for clinical use</strong>.
+    It cannot diagnose depression or replace an assessment by a health professional.
+  </div>
+
+  <h1>Depression screen estimator</h1>
+  <p>This demo runs the logistic regression model from our EXSU 500 project at McGill University
+  (Group 23: Shalini Gupta, Nathalie Obi, Emiliana Ho, Marco Marcogliese). The model estimates the chance that an
+  adult would screen positive for depression (PHQ-9 score of 10 or more) from 32 everyday health and lifestyle
+  answers. It was trained on the U.S. National Health and Nutrition Examination Survey (NHANES), August 2021–August 2023.</p>
+  <p><strong>Leave blank anything you don't know</strong>; the model then uses the typical value from its training
+  data. Everything runs in your browser: nothing you enter is sent anywhere or stored.</p>
+
+  <div class="grid">
+    <form id="form" autocomplete="off" onsubmit="return false">
+      <details open><summary>About you</summary><div class="fields" id="g-about"></div></details>
+      <details open><summary>Sleep, body and lifestyle</summary><div class="fields" id="g-life"></div></details>
+      <details><summary>Health conditions: has a doctor or other health professional ever told you that you had…</summary>
+        <div class="fields" id="g-health"></div></details>
+      <div class="buttons">
+        <button type="button" id="btn-example">Fill in an example</button>
+        <button type="button" id="btn-clear">Clear</button>
+        <button type="button" id="btn-run" class="primary">Estimate</button>
+      </div>
+    </form>
+
+    <div>
+      <div class="card" id="result" aria-live="polite">
+        <p>Fill in what you know, then press <strong>Estimate</strong>.</p>
+        <hr>
+        <p class="small" id="support-1"></p>
+      </div>
+      <div class="card" style="margin-top:14px">
+        <h3 style="margin-top:0">About the model</h3>
+        <ul>
+          <li><strong>Data:</strong> 5,455 adults from NHANES 2021–2023 (13.3% screened positive); 3,818 used for training.</li>
+          <li><strong>Model:</strong> logistic regression with 32 inputs; the cut-off was chosen on a validation set
+            to find at least 80% of positive screens.</li>
+          <li><strong>Held-out test results (819 adults):</strong> AUROC 0.721 (95% CI 0.667–0.766);
+            AUPRC 0.299 (0.241–0.379); sensitivity 0.752; specificity 0.568; positive predictive value 0.211.</li>
+          <li><strong>Limitations:</strong> not validated outside this U.S. survey; less sensitive in adults aged 60
+            or older and in men; flags most adults aged 18–39. It must not be used to decide who is screened or treated.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="notice-bar" role="note"><strong>Course prototype for research and educational purposes only</strong>
+  · not a medical device · not for clinical use</div>
+
+<script>
+"use strict";
+const NA = "na";
+const SUPPORT = "If you are struggling with your mood, please talk to a doctor or another health professional. " +
+  "If you are in crisis or thinking about suicide, call or text 988 (Canada and the U.S.) " +
+  "or go to the nearest emergency department.";
+const REMINDER = "Course prototype for research and education. Not a medical device. Not for clinical use.";
+const YES_NO = [["No", "2"], ["Yes", "1"], ["Not sure", NA]];
+
+// column: [label, hard minimum, hard maximum, top code, help]
+const NUMBERS = {
+  RIDAGEYR: ["Age (years)", 18, 120, 80, "18 or older. Ages over 80 are treated as 80, as in NHANES."],
+  INDFMPIR: ["Family income-to-poverty ratio", 0, 100, 5,
+             "Family income divided by the U.S. poverty line for the family's size (1 = at the poverty line). Values above 5 are treated as 5."],
+  DMDHHSIZ: ["People living in the household", 1, 50, 7, "Values above 7 are treated as 7."],
+  SLD012: ["Sleep on weekdays or workdays (hours per night)", 0, 24, null, ""],
+  SLD013: ["Sleep on weekends or days off (hours per night)", 0, 24, null, ""],
+  BMXBMI: ["Body mass index (kg/m²)", 10, 100, null, ""],
+  BMXWAIST: ["Waist circumference (cm)", 30, 250, null, ""],
+  moderate_min_week: ["Moderate physical activity (minutes per week)", 0, 10080, null, "For example brisk walking or light cycling."],
+  vigorous_min_week: ["Vigorous physical activity (minutes per week)", 0, 10080, null, "Activity that makes you breathe much harder, such as running."],
+  sedentary_min_day: ["Time spent sitting on a typical day (minutes)", 0, 1440, null, "At work, at home, travelling or with friends; not sleeping."],
+};
+// column: [label, options, widget]
+const CHOICES = {
+  RIAGENDR: ["Sex", [["Female", "2"], ["Male", "1"], ["Not answered", NA]], "radio"],
+  RIDRETH3: ["Race and ethnicity", [["Mexican American", "1"], ["Other Hispanic", "2"], ["Non-Hispanic White", "3"],
+             ["Non-Hispanic Black", "4"], ["Non-Hispanic Asian", "6"], ["Other race, including multiracial", "7"],
+             ["Not answered", NA]], "select"],
+  DMDEDUC2: ["Highest education", [["Less than 9th grade", "1"], ["9th to 11th grade, no diploma", "2"],
+             ["High school graduate or GED", "3"], ["Some college or associate degree", "4"],
+             ["College graduate or above", "5"], ["Not answered", NA]], "select"],
+  DMDMARTZ: ["Marital status", [["Married or living with a partner", "1"], ["Widowed, divorced or separated", "2"],
+             ["Never married", "3"], ["Not answered", NA]], "select"],
+  DMDBORN4: ["Country of birth", [["Born in the U.S.", "1"], ["Born elsewhere", "2"], ["Not answered", NA]], "radio"],
+  DMQMILIZ: ["Ever served on active duty in the U.S. armed forces", [["No", "2"], ["Yes", "1"], ["Not answered", NA]], "radio"],
+  smoking_status: ["Smoking", [["Never (fewer than 100 cigarettes in your life)", "0"], ["Former (100 or more, but not now)", "1"],
+                   ["Current (every day or some days)", "2"], ["Not answered", NA]], "select"],
+  alcohol_days_year: ["How often you drank alcohol in the past 12 months", [["Not at all", "0"], ["Every day", "365"],
+                      ["Nearly every day", "300"], ["3 to 4 times a week", "182"], ["2 times a week", "104"],
+                      ["Once a week", "52"], ["2 to 3 times a month", "30"], ["Once a month", "12"],
+                      ["7 to 11 times in the year", "9"], ["3 to 6 times in the year", "4.5"],
+                      ["1 to 2 times in the year", "1.5"], ["Not answered", NA]], "select"],
+};
+const CONDITIONS = {
+  MCQ010: "Asthma", MCQ160A: "Arthritis", MCQ160B: "Congestive heart failure", MCQ160C: "Coronary heart disease",
+  MCQ160D: "Angina", MCQ160E: "Heart attack", MCQ160F: "Stroke", MCQ160M: "Thyroid problem",
+  MCQ160P: "COPD, emphysema or chronic bronchitis", MCQ160L: "Liver condition", MCQ220: "Cancer or a malignancy",
+  BPQ020: "High blood pressure", BPQ080: "High cholesterol",
+};
+const DIABETES_OPTS = [["No", "2"], ["Yes", "1"], ["Borderline or prediabetes", "3"], ["Not sure", NA]];
+
+const SHORT = Object.assign({}, CONDITIONS, {
+  RIDAGEYR: "Age", RIAGENDR: "Sex", RIDRETH3: "Race and ethnicity", DMDEDUC2: "Highest education",
+  DMDMARTZ: "Marital status", INDFMPIR: "Income-to-poverty ratio", DMDHHSIZ: "Household size",
+  DMDBORN4: "Country of birth", DMQMILIZ: "Military service", SLD012: "Weekday sleep", SLD013: "Weekend sleep",
+  BMXBMI: "BMI", BMXWAIST: "Waist circumference", smoking_status: "Smoking", alcohol_days_year: "Alcohol",
+  moderate_min_week: "Moderate activity", vigorous_min_week: "Vigorous activity", sedentary_min_day: "Sitting time",
+  DIQ010: "Diabetes",
+});
+const ORDER = ["RIDAGEYR", "RIAGENDR", "RIDRETH3", "DMDEDUC2", "DMDMARTZ", "INDFMPIR", "DMDHHSIZ", "DMDBORN4",
+  "DMQMILIZ", "SLD012", "SLD013", "BMXBMI", "BMXWAIST", "smoking_status", "alcohol_days_year",
+  "moderate_min_week", "vigorous_min_week", "sedentary_min_day"].concat(Object.keys(CONDITIONS), ["DIQ010"]);
+const OPTIONS = {};
+for (const [c, spec] of Object.entries(CHOICES)) OPTIONS[c] = spec[1];
+for (const c of Object.keys(CONDITIONS)) OPTIONS[c] = YES_NO;
+OPTIONS.DIQ010 = DIABETES_OPTS;
+const LABEL_OF_CODE = {};
+for (const [c, opts] of Object.entries(OPTIONS)) LABEL_OF_CODE[c] = Object.fromEntries(opts.map(([l, v]) => [v, l]));
+
+const EXAMPLE = { RIDAGEYR: "34", RIAGENDR: "2", RIDRETH3: NA, DMDEDUC2: "4", DMDMARTZ: "3", INDFMPIR: "1.2",
+  DMDHHSIZ: "2", DMDBORN4: "1", DMQMILIZ: "2", SLD012: "5.5", SLD013: "8", BMXBMI: "31", BMXWAIST: "104",
+  smoking_status: "2", alcohol_days_year: "52", moderate_min_week: "30", vigorous_min_week: "0",
+  sedentary_min_day: "600", MCQ010: "1", MCQ160A: "2", MCQ160B: "2", MCQ160C: "2", MCQ160D: "2", MCQ160E: "2",
+  MCQ160F: "2", MCQ160M: "2", MCQ160P: "2", MCQ160L: "2", MCQ220: "2", BPQ020: "2", BPQ080: "2", DIQ010: "2" };
+const BLANK = Object.fromEntries(ORDER.map(c => [c, c in NUMBERS ? "" : ((c in CONDITIONS || c === "DIQ010") ? "2" : NA)]));
+
+// ---------------------------------------------------------------- model (same maths as the notebook check)
+let MODEL = null, LOAD_ERROR = null;
+
+function transformOne(p, x) {
+  const z = [];
+  for (const q of p.num) { const v = (x[q.col] == null) ? q.median : x[q.col]; z.push((v - q.mean) / q.scale); }
+  for (const q of p.skew) { const v = (x[q.col] == null) ? q.median : x[q.col]; z.push((Math.log1p(v) - q.mean) / q.scale); }
+  for (const q of p.cat) { const v = (x[q.col] == null) ? q.mode : x[q.col]; for (const c of q.categories) z.push(v === c ? 1 : 0); }
+  return z;
+}
+function predictOne(p, x) {
+  const z = transformOne(p, x);
+  let s = p.intercept;
+  for (let i = 0; i < z.length; i++) s += p.coef[i] * z[i];
+  return 1 / (1 + Math.exp(-s));
+}
+function contributions(p, x) {
+  const z = transformOne(p, x), out = {};
+  let i = 0;
+  for (const q of p.num.concat(p.skew)) { out[q.col] = (z[i] - p.ref[i]) * p.coef[i]; i++; }
+  for (const q of p.cat) {
+    let s = 0;
+    for (let k = 0; k < q.categories.length; k++, i++) s += (z[i] - p.ref[i]) * p.coef[i];
+    out[q.col] = s;
+  }
+  return out;
+}
+function percentile(values, q) {               // same as numpy's default (linear) method
+  const a = values.slice().sort((u, v) => u - v), pos = (a.length - 1) * q / 100;
+  const lo = Math.floor(pos), hi = Math.ceil(pos);
+  return a[lo] + (a[hi] - a[lo]) * (pos - lo);
+}
+
+// ---------------------------------------------------------------- form
+const $ = id => document.getElementById(id);
+function el(tag, attrs, text) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+function addNumber(group, col, wide) {
+  const [label, , , , help] = NUMBERS[col];
+  const f = el("div", { class: "field" + (wide ? " wide" : "") });
+  f.append(el("label", { for: "f-" + col }, label));
+  if (help) f.append(el("span", { class: "help" }, help));
+  f.append(el("input", { type: "text", id: "f-" + col, name: col, inputmode: "decimal", placeholder: "Leave blank if unknown" }));
+  $(group).append(f);
+}
+function addChoice(group, col, label, opts, widget, wide) {
+  const f = el("div", { class: "field" + (wide ? " wide" : "") });
+  if (widget === "select") {
+    f.append(el("label", { for: "f-" + col }, label));
+    const s = el("select", { id: "f-" + col, name: col });
+    for (const [l, v] of opts) s.append(el("option", { value: v }, l));
+    f.append(s);
+  } else {
+    const fs = el("fieldset");
+    fs.append(el("legend", {}, label));
+    const o = el("div", { class: "opts" });
+    for (const [l, v] of opts) {
+      const lab = el("label");
+      lab.append(el("input", { type: "radio", name: col, value: v }), document.createTextNode(l));
+      o.append(lab);
+    }
+    fs.append(o); f.append(fs);
+  }
+  $(group).append(f);
+}
+function buildForm() {
+  addNumber("g-about", "RIDAGEYR");
+  addChoice("g-about", "RIAGENDR", "Sex", CHOICES.RIAGENDR[1], "radio");
+  for (const c of ["RIDRETH3", "DMDEDUC2", "DMDMARTZ"]) addChoice("g-about", c, CHOICES[c][0], CHOICES[c][1], "select", true);
+  addNumber("g-about", "INDFMPIR"); addNumber("g-about", "DMDHHSIZ");
+  addChoice("g-about", "DMDBORN4", CHOICES.DMDBORN4[0], CHOICES.DMDBORN4[1], "radio");
+  addChoice("g-about", "DMQMILIZ", CHOICES.DMQMILIZ[0], CHOICES.DMQMILIZ[1], "radio");
+  for (const c of ["SLD012", "SLD013", "BMXBMI", "BMXWAIST"]) addNumber("g-life", c);
+  addChoice("g-life", "smoking_status", "Smoking", CHOICES.smoking_status[1], "select", true);
+  addChoice("g-life", "alcohol_days_year", CHOICES.alcohol_days_year[0], CHOICES.alcohol_days_year[1], "select", true);
+  addNumber("g-life", "moderate_min_week"); addNumber("g-life", "vigorous_min_week");
+  addNumber("g-life", "sedentary_min_day", true);
+  for (const [c, label] of Object.entries(CONDITIONS)) addChoice("g-health", c, label, YES_NO, "radio");
+  addChoice("g-health", "DIQ010", "Diabetes", DIABETES_OPTS, "radio", true);
+}
+function setValues(values) {
+  for (const c of ORDER) {
+    const v = values[c];
+    if (c in NUMBERS || (CHOICES[c] && CHOICES[c][2] === "select")) { $("f-" + c).value = v; continue; }
+    for (const r of document.querySelectorAll(`input[name="${c}"]`)) r.checked = (r.value === v);
+  }
+}
+function readValues() {
+  const out = {};
+  for (const c of ORDER) {
+    if (c in NUMBERS || (CHOICES[c] && CHOICES[c][2] === "select")) { out[c] = $("f-" + c).value; continue; }
+    const r = document.querySelector(`input[name="${c}"]:checked`);
+    out[c] = r ? r.value : NA;
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- checks and result
+function fmt(v) { return String(Math.round(v * 1000) / 1000); }
+function parse(values) {
+  const x = {}, answered = {}, notes = [], errors = [];
+  for (const col of ORDER) {
+    const raw = values[col];
+    if (col in NUMBERS) {
+      const [label, lo, hi, top] = NUMBERS[col];
+      const text = raw == null ? "" : String(raw).trim();
+      if (text === "") { x[col] = null; continue; }
+      if (text.includes(",")) { errors.push([label, "please use a dot for decimals (for example 7.5) and no commas."]); continue; }
+      if (!/^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/.test(text)) { errors.push([label, "please enter a number."]); continue; }
+      let v = Number(text);
+      if (!isFinite(v) || v < lo || v > hi) {
+        if (col === "RIDAGEYR" && isFinite(v) && v < 18) errors.push(["Age", "this model was built for adults aged 18 or older."]);
+        else errors.push([label, `please enter a value between ${lo} and ${hi}.`]);
+        continue;
+      }
+      if (top != null && v > top) { notes.push(`${label}: ${fmt(v)} was treated as ${top}, the highest value recorded in NHANES.`); v = top; }
+      const rng = MODEL && MODEL.ranges ? MODEL.ranges[col] : null;
+      if (rng && !(rng[0] <= v && v <= rng[1]))
+        notes.push(`${label}: ${fmt(v)} is outside the range seen in the training data (${fmt(rng[0])} to ${fmt(rng[1])}), so the estimate is less reliable.`);
+      x[col] = v; answered[col] = fmt(v);
+    } else {
+      const code = (raw == null || raw === "") ? NA : String(raw);
+      if (code === NA) { x[col] = null; continue; }
+      const allowed = LABEL_OF_CODE[col] || {};
+      if (!(code in allowed)) { x[col] = null; notes.push(`An unexpected answer for ${SHORT[col] || col} was ignored, so the typical value was used.`); continue; }
+      x[col] = Number(code); answered[col] = allowed[code];
+    }
+  }
+  return { x, answered, notes, errors };
+}
+function pct(p) { return p >= 0.01 ? Math.round(100 * p) + "%" : "<1%"; }
+
+function estimate(values) {
+  const box = $("result"); box.replaceChildren();
+  const add = (tag, text, cls) => { const e = el(tag, cls ? { class: cls } : {}, text); box.append(e); return e; };
+  const finish = () => { box.append(el("hr")); add("p", SUPPORT, "small"); add("p", REMINDER, "small").style.fontStyle = "italic"; };
+  try {
+    if (!MODEL) {
+      add("h3", "The model file could not be loaded");
+      add("p", "Upload model_params.json (made by the export cell in the final notebook) next to index.html. Details: " + LOAD_ERROR);
+      return finish();
+    }
+    const { x, answered, notes, errors } = parse(values);
+    if (errors.length) {
+      add("h3", "Please check these answers", "errors");
+      const ul = el("ul"); for (const [l, m] of errors) { const li = el("li"); li.append(el("strong", {}, l + ": "), document.createTextNode(m)); ul.append(li); }
+      box.append(ul); return finish();
+    }
+    const p = predictOne(MODEL.main, x);
+    const boot = MODEL.bootstrap.map(m => predictOne(m, x));
+    const lo = percentile(boot, 2.5), hi = percentile(boot, 97.5);
+    const cut = MODEL.threshold, flagged = p >= cut;
+
+    add("p", "Estimated chance of a positive screen: " + pct(p), "result-head");
+    add("p", `95% interval: ${pct(lo)} to ${pct(hi)}`, "interval");
+    add("p", "This is the model's estimate of how likely an adult with these answers is to score 10 or more on the " +
+        "PHQ-9 depression questionnaire. The interval shows how much the estimate changes when the model is refitted " +
+        `on ${boot.length} resampled versions of its training data.`);
+    const flag = el("p");
+    flag.append(el("strong", {}, flagged
+      ? `Above the study's cut-off of ${(100 * cut).toFixed(1)}%, so the model would flag this person. `
+      : `Below the study's cut-off of ${(100 * cut).toFixed(1)}%, so the model would not flag this person. `),
+      document.createTextNode("Flagging would only mean offering the PHQ-9 questionnaire; it does not mean the person " +
+      "has depression. On held-out test data, the model found about 3 in 4 positive screens, and about 1 in 5 people " +
+      "it flagged screened positive."));
+    box.append(flag);
+
+    const contrib = Object.entries(contributions(MODEL.main, x)).filter(([c]) => c in answered);
+    const up = contrib.filter(([, v]) => v > 0.01).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    const down = contrib.filter(([, v]) => v < -0.01).sort((a, b) => a[1] - b[1]).slice(0, 4);
+    if (up.length || down.length) {
+      add("h3", "What moved the estimate");
+      add("p", "Compared with the average adult in the training data: ▲ raised the estimate and ▼ lowered it " +
+          "(×1.50 means the odds were 1.5 times higher). These are associations the model learned, not causes.", "small");
+      const t = el("table"), hr = el("tr");
+      for (const h of ["Answer", "Your value", "Effect on the odds"]) hr.append(el("th", {}, h));
+      t.append(hr);
+      for (const [c, v] of up.concat(down)) {
+        const tr = el("tr");
+        tr.append(el("td", {}, SHORT[c] || c), el("td", {}, answered[c]),
+                  el("td", {}, (v > 0 ? "▲ ×" : "▼ ×") + Math.exp(v).toFixed(2)));
+        tr.lastChild.className = v > 0 ? "up" : "down";
+        t.append(tr);
+      }
+      box.append(t);
+    }
+    const missing = ORDER.filter(c => x[c] == null).map(c => SHORT[c] || c);
+    if (missing.length) add("p", "Not answered, so the typical value from the training data was used: " + missing.join(", ") + ".", "small");
+    if (notes.length) { add("p", "Notes:").style.fontWeight = "600"; const ul = el("ul"); for (const n of notes) ul.append(el("li", {}, n)); box.append(ul); }
+    finish();
+    if (window.innerWidth < 860) box.scrollIntoView({ behavior: "smooth", block: "start" });   // phones: show the result
+  } catch (err) {
+    box.replaceChildren();
+    add("h3", "Something went wrong");
+    add("p", "The estimate could not be calculated from these answers. Please check them and try again.");
+    finish();
+  }
+}
+
+// ---------------------------------------------------------------- start
+buildForm();
+setValues(BLANK);
+$("support-1").textContent = SUPPORT;
+$("btn-example").addEventListener("click", () => setValues(EXAMPLE));
+$("btn-clear").addEventListener("click", () => setValues(BLANK));
+$("btn-run").addEventListener("click", () => estimate(readValues()));
+fetch("model_params.json")
+  .then(r => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+  .then(m => { MODEL = m; })
+  .catch(e => { LOAD_ERROR = String(e); });
+// for automated checks
+window.__predict = x => MODEL ? predictOne(MODEL.main, x) : null;
+window.__estimate = estimate;
+</script>
+</body>
+</html>
